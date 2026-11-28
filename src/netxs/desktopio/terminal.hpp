@@ -9957,7 +9957,7 @@ namespace netxs::ui
                 else
                 {
                     if (gear.meta(mods::anyCtrl)) return; // Ctrl+Wheel is reserved for zooming.
-                    if (altscr && target != &normal)
+                    if (altscr && target != &normal && !mtrack) // !mtrack: Suppress alternate scrolling if mouse tracking is enabled.
                     {
                         if (gear.whlsi)
                         {
