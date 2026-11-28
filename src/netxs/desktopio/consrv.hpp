@@ -2903,12 +2903,13 @@ struct impl : consrv
             auto mouse_mode = packet.input.mode & nt::console::inmode::mouse;
             if (mouse_mode)
             {
-                uiterm.mtrack.enable (input::mouse::mode::negative_args);
+                uiterm.mtrack.enable(input::mouse::mode::negative_args);
                 uiterm.mtrack.setmode(input::mouse::prot::w32);
             }
-            else
+            else if (uiterm.mtrack.getmode() == input::mouse::prot::w32) // Reset only the active win32 mouse input mode.
             {
                 uiterm.mtrack.disable(input::mouse::mode::negative_args);
+                uiterm.mtrack.setmode(input::mouse::prot::x11);
             }
             log("\tmouse_input: ", mouse_mode ? "enabled" : "disabled");
         }

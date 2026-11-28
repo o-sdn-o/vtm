@@ -544,6 +544,7 @@ namespace netxs::ui
                 return (state & m) == m;
             }
             void setmode(prot p) { encod = p; }
+            prot getmode() { return encod; }
         };
 
         // term: Keyboard focus tracking functionality.
