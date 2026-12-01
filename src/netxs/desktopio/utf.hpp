@@ -1869,15 +1869,20 @@ namespace netxs::utf
             return crop;
         }
     }
-    auto split2(view utf8, char delimiter, auto proc)
+    auto split2(view utf8, auto&& delimiter, auto proc) // Delimiter can be char/view/text.
     {
+        auto step = [&]
+        {
+            if constexpr (std::is_same_v<std::decay_t<decltype(delimiter)>, char>) return 1_sz;
+            else                                                                   return delimiter.size();
+        }();
         auto cur = 0_sz;
         auto pos = 0_sz;
         while ((pos = utf8.find(delimiter, cur)) != text::npos)
         {
             auto frag = view{ utf8.data() + cur, pos - cur };
             if (!proc(frag, faux)) return faux;
-            cur = pos + 1;
+            cur = pos + step;
         }
         auto end = view{ utf8.data() + cur, utf8.size() - cur };
         return proc(end, true);
@@ -2915,6 +2920,28 @@ namespace netxs::utf
         else if constexpr (std::is_same_v<Period, std::ratio<86400>>           ) return "d";
         else return "";
     }
+    void now_to_timestamp(auto t, auto& buff)
+    {
+        assert(buff.size() >= 15);
+        auto [hours, mins, secs, milli, micro] = datetime::breakdown(t);
+        auto put2 = [&](auto pos, auto v, char c)
+        {
+            buff[pos + 0] = (char)('0' + (v / 10));
+            buff[pos + 1] = (char)('0' + (v % 10));
+            buff[pos + 2] = c;
+        };
+        auto put3 = [&](auto pos, auto v)
+        {
+            buff[pos + 0] = (char)('0' + (v / 100));
+            buff[pos + 1] = (char)('0' + (v / 10) % 10);
+            buff[pos + 2] = (char)('0' + (v % 10));
+        };
+        put2(0,  hours, ':');
+        put2(3,  mins,  ':');
+        put2(6,  secs,  '.');
+        put3(9,  milli);
+        put3(12, micro);
+    }
     template<class Rep, class Period>
     auto& operator << (std::ostream& s, std::chrono::duration<Rep, Period> d)
     {
@@ -2922,12 +2949,9 @@ namespace netxs::utf
     }
     auto& operator << (std::ostream& s, time t)
     {
-        auto [hours, mins, secs, milli, micro] = datetime::breakdown(t);
-        return s << utf::adjust(std::to_string(hours), 2, '0', true) << ':'
-                 << utf::adjust(std::to_string(mins ), 2, '0', true) << ':'
-                 << utf::adjust(std::to_string(secs ), 2, '0', true) << '.'
-                 << utf::adjust(std::to_string(milli), 3, '0', true)
-                 << utf::adjust(std::to_string(micro), 3, '0', true);
+        auto buff = std::array<char, 15>{};
+        utf::now_to_timestamp(t, buff);
+        return s.write(buff.data(), buff.size());
     }
     auto& operator << (std::ostream& s, os::fs::file_time_type const& ftime)
     {

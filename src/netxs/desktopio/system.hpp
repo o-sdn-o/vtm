@@ -7091,7 +7091,32 @@ namespace netxs::os
                             if (utf8.back() == '\n') // Print the readline block after a new line only.
                             {
                                 clear();
-                                yield.add(utf8);
+                                // Add a timestamp to the beginning of this data block.
+                                auto stamp = std::array<char, 16>{}; // ({ '0', '0', ':', '0', '0', ':', '0', '0', '.', '0', '0', '0', '0', '0', '0', ' ' });
+                                stamp[15] = ' ';
+                                utf::now_to_timestamp(std::chrono::system_clock::now(), stamp);
+                                auto stamp_view = view{ stamp.data(), stamp.size() };
+                                yield.bld(true);
+                                yield.add(stamp_view);
+                                yield.bld(faux);
+                                stamp.fill(' ');
+                                auto next = faux;
+                                utf::split2(utf8, '\n', [&](auto line, bool last) // Replace every \n with \n+16spc in utf8.
+                                {
+                                    if (!last)
+                                    {
+                                        if (next) yield.add(stamp_view);
+                                        else next = true;
+                                        yield.add(line);
+                                        yield.add('\n');
+                                    }
+                                    else if (line.size())
+                                    {
+                                        if (next) yield.add(stamp_view);
+                                        yield.add(line);
+                                    }
+                                    return true;
+                                });
                                 print(faux);
                             }
                             else clear(utf8);
