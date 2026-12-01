@@ -4445,7 +4445,7 @@ namespace netxs::os
                             }
                             if (answer.size())
                             {
-                                if (answer.find("u\x1b[") != text::npos) // Check the answer for "\x1b[?...u\x1b[...c". KKP is available.
+                                if (!(dtvt::vtmode & ui::console::nt) && answer.find("u\x1b[") != text::npos) // Check the answer for "\x1b[?...u\x1b[...c". KKP is available (Don't use KKP on windows).
                                 {
                                     dtvt::vtmode |= ui::console::vt_KKP;
                                 }
