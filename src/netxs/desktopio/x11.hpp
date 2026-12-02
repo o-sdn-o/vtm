@@ -2826,7 +2826,7 @@ namespace netxs::x11
             auto atom_name = text{};
             sync_buffer.clear();
             auto seq_num = syncrq(sync_buffer, x11::req::get_atom_name{ .atom = atom });
-            if constexpr (debugmode) log("get_atom_name: atom=0x%% seq=%%", utf::to_hex(atom), seq_num);
+            //if constexpr (debugmode) log("get_atom_name: atom=0x%% seq=%%", utf::to_hex(atom), seq_num);
             sync_x11connection->send(sync_buffer);
             auto ev = x11::event::any{};
             while (sync_x11connection->recv_all((char*)&ev, sizeof(ev)).size() == sizeof(ev))
