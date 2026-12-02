@@ -2016,6 +2016,7 @@ namespace netxs::x11
         std::vector<format>                   pixmap_formats; // format * number_of_formats = pixmap_formats
         std::vector<screen>                   roots;          // screen * number_of_screens = roots (always a multiple of 4)
         ui32                                  root_window_id = 0;
+        ui32                                  wm_window_id = 0;
 
         ui32                                  argb_visual32_id = 0;
         ui32                                  argb_colormap_id = 0;
@@ -2596,7 +2597,7 @@ namespace netxs::x11
             // Mark our windows.
             accum(b, x11::req::change_property{ .window_id = (ui32)new_window_id,
                                                 .property  = atom_vtmx,
-                                                .type      = atom_cardinal }, 1);
+                                                .type      = atom_cardinal }, wm_window_id);
             // Disable decorations.
             if (!override_redirect)
             {
@@ -3044,7 +3045,7 @@ namespace netxs::x11
                         aborted = true;
                         _syncrq(x11::req::change_property{ .window_id = sync_msg_window_id,
                                                            .property  = atom_vtmx,
-                                                           .type      = atom_cardinal }, 1);
+                                                           .type      = atom_cardinal }, wm_window_id);
                         break;
                     }
                     if (stop_token.stop_requested()) break;
@@ -3242,9 +3243,18 @@ namespace netxs::x11
             if constexpr (debugmode) log(ansi::clr(yellowlt, utf::fprint("window under pointer=%%", utf::to_hex_0x(current_id))));
             while (current_id && current_id != root_window_id)
             {
-                if (_sync_get_window_property_type(current_id, atom_vtmx)) // Check VTMX property to make sure it is vtm-aware window.
+                //if (_sync_get_window_property_type(current_id, atom_vtmx)) // Check VTMX property to make sure it is vtm-aware window.
+                //{
+                //    window_id = current_id;
+                //    if constexpr (debugmode) log(ansi::clr(cyanlt, " client window found: ", utf::to_hex_0x(window_id)));
+                //    break;
+                //}
+                auto master_window_id = ui32{};
+                _sync_get_window_property(current_id, atom_vtmx, atom_cardinal, faux, master_window_id);
+                if (master_window_id) // Check VTMX property to make sure it is vtm-aware window.
                 {
-                    window_id = current_id;
+                    //window_id = current_id;
+                    window_id = master_window_id;
                     if constexpr (debugmode) log(ansi::clr(cyanlt, " client window found: ", utf::to_hex_0x(window_id)));
                     break;
                 }
@@ -3570,7 +3580,7 @@ namespace netxs::x11
                         // Mark our windows.
                         //syncrq<x11::req::change_property>({ .window_id = sync_msg_window_id,
                         //                                    .property  = atom_vtmx,
-                        //                                    .type      = atom_cardinal }, 1);
+                        //                                    .type      = atom_cardinal }, wm_window_id);
                         // Register as a parallel XKB client.
                         syncrq(x11::req::xkb::query_version{ .major_opcode = xkb_major_opcode });
                         buffer.resize(x11::recv_packet_size);
