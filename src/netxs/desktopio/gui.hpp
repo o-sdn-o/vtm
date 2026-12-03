@@ -6546,7 +6546,23 @@ namespace netxs::gui
         void window_make_topmost(bool s) { ontop_state = s; ::SetWindowPos((HWND)master.hWnd, s ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS); } //
         void window_make_foreground(ui32 target_id) //::AllowSetForegroundWindow(ASFW_ANY); } // Neither ::SetFocus() nor ::SetActiveWindow() can switch focus immediately.
         {
-            ::SetForegroundWindow((HWND)(arch)target_id);
+            auto hWnd = (HWND)(arch)target_id;
+            auto fgWindow = ::GetForegroundWindow();
+            if (fgWindow != hWnd)
+            {
+                auto fgThread = ::GetWindowThreadProcessId(fgWindow, NULL);
+                auto myThread = ::GetCurrentThreadId();
+                auto attached = faux;
+                if (fgThread != myThread) // Explanation: https://devblogs.microsoft.com/oldnewthing/20080801-00/?p=21393/
+                {
+                    attached = ::AttachThreadInput(fgThread, myThread, TRUE);
+                }
+                ::SetForegroundWindow(hWnd);
+                if (attached)
+                {
+                    ::AttachThreadInput(fgThread, myThread, FALSE);
+                }
+            }
         }
         void window_shutdown() // Deadlock when SendMessageW synchronously calls focus() which locks UI mutex.
         {
@@ -9663,6 +9679,7 @@ namespace netxs::gui
         void window_make_focused_impl() {}
         void window_make_exposed() {}
         void window_make_topmost(bool) {}
+        void window_check_focus_on_hover() {}
         void window_message_pump() {}
         void window_initialize() {}
         void window_shutdown() {}
