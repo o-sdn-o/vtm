@@ -3227,7 +3227,12 @@ namespace netxs::gui
                 group_copy.reserve(group.size());
                 std::for_each(group.begin(), group.end(), [&](auto t){ if (t != owner) group_copy.push_back(t); });
             }
-            auto copy_group(ui32 joining_target, bool reset_wheel)
+            void reset_wheel()
+            {
+                auto lock = std::lock_guard{ mutex };
+                wheel = faux; // Reset the wheel to prevent the focus loss when refocusing by os (win32).
+            }
+            auto copy_group(ui32 joining_target)
             {
                 auto lock = std::lock_guard{ mutex };
                 auto group_copy = std::vector<ui32>{};
@@ -3238,11 +3243,6 @@ namespace netxs::gui
                     group_copy.push_back(joining_target);
                 }
                 group_copy.push_back(owner); // Keep our window the focus owner.
-                if (reset_wheel)
-                {
-                    //assert(wheel == true);
-                    wheel = faux; // Reset the wheel to prevent the focus loss when refocusing by os (win32).
-                }
                 return std::pair{ std::move(group_copy), contains };
             }
             auto is_multifocused(std::vector<ui32>& group_copy)
@@ -6574,19 +6574,19 @@ namespace netxs::gui
             if (ctrl_click) // Try to make group focus offer before we lose os focus.
             {
                 if constexpr (debug_foci) log("Ctrl+Click outside the window");
-                if (auto window_under_pointer = (arch)::WindowFromPoint(winmsg.pt))
+                if (auto target_window = (ui32)(arch)::WindowFromPoint(winmsg.pt))
                 {
-                    if (auto target_window = _get_window_property(window_under_pointer)) // ipc::request_id
+                    auto [group_copy, contains] = mfocus.copy_group(target_window);
+                    auto group_view = view{ (char*)group_copy.data(), group_copy.size() * sizeof(group_copy[0]) };
+                    if (window_post_message(target_window, ipc::main_focus, group_view)) // The target window will itself notify the group when the os forcibly shifts focus to it following the mouse click.
                     {
-                        ok = true;
                         if constexpr (debug_foci) log(ansi::clr(greenlt, "The group focus command is accepted by hwnd=", utf::to_hex(target_window)));
-                        auto [group_copy, contains] = mfocus.copy_group(target_window, true);
-                        auto group_view = view{ (char*)group_copy.data(), group_copy.size() * sizeof(group_copy[0]) };
-                        window_post_message(target_window, ipc::main_focus, group_view); // The target window will itself notify the group when the os forcibly shifts focus to it following the mouse click.
+                        mfocus.reset_wheel();
+                        ok = true;
                     }
                     else if constexpr (debug_foci)
                     {
-                        log(ansi::err("Failed to send the group focus command to hwnd=", utf::to_hex(window_under_pointer)));
+                        log(ansi::err("Failed to send the group focus command to hwnd=", utf::to_hex(target_window)));
                     }
                 }
             }
@@ -6659,12 +6659,6 @@ namespace netxs::gui
                 }
             }
             return cont{};
-        }
-        ui32 _get_window_property(arch window_under_pointer)
-        {
-            //todo
-            log("todo");
-            return (ui32)window_under_pointer;
         }
         si32 window_repost_message(arch lParam)
         {
@@ -9250,7 +9244,7 @@ namespace netxs::gui
                 {
                     ok = true;
                     if constexpr (debug_foci) log(ansi::clr(greenlt, "The group focus command is accepted by hwnd=", utf::to_hex(target_window)));
-                    auto [group_copy, contains] = mfocus.copy_group(target_window, faux);
+                    auto [group_copy, contains] = mfocus.copy_group(target_window);
                     if (!contains) // Toggle focus.
                     {
                         if constexpr (debug_foci) log(ansi::clr(greenlt, " sending ipc::main_focus to hwnd=", utf::to_hex(target_window)));
