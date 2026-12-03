@@ -3790,7 +3790,6 @@ namespace netxs::gui
         virtual void window_make_exposed() = 0;
         virtual void window_make_topmost(bool) = 0;
         virtual void window_focus_updated() {}
-        virtual void window_check_focus_on_hover() = 0;
 
         virtual void clipboard_set(input::clipdata& clipdata) = 0;
         virtual void clipboard_get(input::clipdata& /*clipdata*/) {}
@@ -4638,7 +4637,6 @@ namespace netxs::gui
             {
                 moving = faux;
             }
-            window_check_focus_on_hover(); // win32 only: Seize OS focus if group focus is active but window is idle.
             if ((!seized && ingrip) || szgrip.seized)
             {
                 if (mbttns == bttn::right && fsmode == winstate::normal) // Move window.
@@ -6533,36 +6531,12 @@ namespace netxs::gui
                 return faux; // The event is not processed.
             }
         }
-        void window_check_focus_on_hover() // Seize OS focus if group focus is active but window is idle.
-        {
-            if (mfocus.if_focus_on_hover(focus_group_copy))
-            {
-                send_main_focus(focus_group_copy);
-                window_make_foreground((ui32)master.hWnd);
-            }
-        }
         void window_make_focused_impl()  { ::SetFocus((HWND)master.hWnd); } // Calls WM_KILLFOCOS(prev) + WM_ACTIVATEAPP(next) + WM_SETFOCUS(next).
         void window_make_exposed()       { ::SetWindowPos((HWND)master.hWnd, HWND_TOP, 0, 0, 0, 0, SWP_NOSENDCHANGING | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS); }     // SWP_ASYNCWINDOWPOS to avoid a deadlock if windproc is busy.
         void window_make_topmost(bool s) { ontop_state = s; ::SetWindowPos((HWND)master.hWnd, s ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS); } //
         void window_make_foreground(ui32 target_id) //::AllowSetForegroundWindow(ASFW_ANY); } // Neither ::SetFocus() nor ::SetActiveWindow() can switch focus immediately.
         {
-            auto hWnd = (HWND)(arch)target_id;
-            auto fgWindow = ::GetForegroundWindow();
-            if (fgWindow != hWnd)
-            {
-                auto fgThread = ::GetWindowThreadProcessId(fgWindow, NULL);
-                auto myThread = ::GetCurrentThreadId();
-                auto attached = faux;
-                if (fgThread != myThread) // Explanation: https://devblogs.microsoft.com/oldnewthing/20080801-00/?p=21393/
-                {
-                    attached = ::AttachThreadInput(fgThread, myThread, TRUE);
-                }
-                ::SetForegroundWindow(hWnd);
-                if (attached)
-                {
-                    ::AttachThreadInput(fgThread, myThread, FALSE);
-                }
-            }
+            ::SetForegroundWindow((HWND)(arch)target_id);
         }
         void window_shutdown() // Deadlock when SendMessageW synchronously calls focus() which locks UI mutex.
         {
@@ -8410,20 +8384,6 @@ namespace netxs::gui
             _set_focus(target_id);
             window_post_command(target_id, ipc::expose_win);
         }
-        void window_check_focus_on_hover()
-        {
-            //if (mfocus.if_focus_on_hover(focus_group_copy))
-            //{
-            //    if constexpr (debug_foci) log("try to set foreground....");
-            //    //window_post_command((ui32)master.hWnd, ipc::expose_win);
-            //    //base::enqueue<faux>([&, focus_group = focus_group_copy](auto& /*boss*/)
-            //    //{
-            //        send_main_focus(focus_group_copy);
-            //        //send_main_focus(focus_group, faux);
-            //        window_make_foreground((ui32)master.hWnd);
-            //    //});
-            //}
-        }
         void window_make_focused_impl()
         {
             //window_make_foreground((ui32)master.hWnd);
@@ -9679,7 +9639,6 @@ namespace netxs::gui
         void window_make_focused_impl() {}
         void window_make_exposed() {}
         void window_make_topmost(bool) {}
-        void window_check_focus_on_hover() {}
         void window_message_pump() {}
         void window_initialize() {}
         void window_shutdown() {}
