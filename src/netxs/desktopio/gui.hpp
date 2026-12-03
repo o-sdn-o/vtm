@@ -3154,6 +3154,7 @@ namespace netxs::gui
         struct cont
         {
             si32  cmd;
+            byts  buf;
             void* ptr;
             ui32  len;
         };
@@ -3187,6 +3188,11 @@ namespace netxs::gui
             {
                 auto lock = std::lock_guard{ mutex };
                 _set_gear_focus(new_state);
+            }
+            void erase_target(ui32 target)
+            {
+                auto lock = std::lock_guard{ mutex };
+                group.erase(target);
             }
             void erase_and_copy(ui32 target, std::vector<ui32>& group_copy)
             {
@@ -3772,7 +3778,7 @@ namespace netxs::gui
         virtual void window_set_title(view utf8) = 0;
         virtual void window_sync_taskbar(si32 new_state) = 0;
         virtual rect window_get_fs_area(rect window_area) = 0;
-        virtual void window_post_message(arch target, si32 command, view block = {}) = 0;
+        virtual bool window_post_message(arch target, si32 command, view block = {}) = 0;
         virtual void window_post_command(arch target, si32 command, arch lParam = {}) = 0;
         virtual cont window_recv_command(arch lParam) = 0;
         virtual void window_message_pump() = 0;
@@ -4806,7 +4812,10 @@ namespace netxs::gui
                     block += vkstat_shadow;
                     for (auto target : focus_group_copy)
                     {
-                        window_post_message(target, ipc::pass_input, block); //todo should we check the destination availability?
+                        if (!window_post_message(target, ipc::pass_input, block))
+                        {
+                            mfocus.erase_target(target); // Drop failed targets.
+                        }
                     }
                     block.resize(block.size() - vkstat_shadow.size());
                 }
@@ -4986,9 +4995,9 @@ namespace netxs::gui
                         do_main_focus(target_list);
                     }
                 }
-                else
+                else if (!window_post_message(target, ipc::main_focus, group_view))
                 {
-                    window_post_message(target, ipc::main_focus, group_view);
+                    mfocus.erase_target(target); // Drop failed targets.
                 }
             }
         }
@@ -5665,6 +5674,8 @@ namespace netxs::gui
         si32 fake_scan{};     // window: Fake LeftCtrl scancode.
         flag shutdown_called{}; // window: window_shutdow was called.
         std::array<byte, 256> vkstat{}; // window: Win32 keyboard virtual keys state.
+        std::mutex       repost_mutex{}; // window: Repost mutex.
+        std::deque<cont> repost_queue{}; // window: Reposted blobs which are sent via SendMessage.
 
         window(auto&& ...Args)
             : winbase{ Args... }
@@ -6635,11 +6646,19 @@ namespace netxs::gui
             sync_clipboard(); // Clipboard should be in sync at (before) startup.
         }
 
-        //todo static
         cont window_recv_command(arch lParam)
         {
-            auto& data = *(COPYDATASTRUCT*)lParam;
-            return cont{ .cmd = (si32)data.dwData, .ptr = data.lpData, .len = data.cbData };
+            auto lock = std::lock_guard{ repost_mutex };
+            while (repost_queue.size())
+            {
+                auto payload = std::move(repost_queue.front());
+                repost_queue.pop_front();
+                if (payload.cmd == lParam) // Filter out broken payloads.
+                {
+                    return payload;
+                }
+            }
+            return cont{};
         }
         ui32 _get_window_property(arch window_under_pointer)
         {
@@ -6647,12 +6666,24 @@ namespace netxs::gui
             log("todo");
             return (ui32)window_under_pointer;
         }
-        void window_post_message(arch target_id, si32 command, view block = {})
+        si32 window_repost_message(arch lParam)
         {
-            //todo
-            //auto local_hwnd = (ui32)master.hWnd;
-            //auto state_data = COPYDATASTRUCT{ .dwData = (ui32)command, .cbData = (DWORD)block.size(), .lpData = (void*)block.data() };
-            //return (si32)::SendMessageW((HWND)target_id, WM_COPYDATA, (WPARAM)local_hwnd, (LPARAM)&state_data);
+            auto lock = std::lock_guard{ repost_mutex };
+            auto& data = *(COPYDATASTRUCT*)lParam;
+            auto command = (si32)data.dwData;
+            auto rawdata = std::span{ (byte*)data.lpData, (size_t)data.cbData };
+            auto payload = cont{ .cmd = command, .buf = { rawdata.begin(), rawdata.end() } }; // Make a copy (+allocation).
+            payload.ptr = (decltype(payload.ptr))payload.buf.data();
+            payload.len = (decltype(payload.len))payload.buf.size();
+            repost_queue.emplace_back(std::move(payload));
+            ::PostMessageW((HWND)master.hWnd, WM_USER, ipc::cmd_w_data, command);
+            return command;
+        }
+        bool window_post_message(arch target_id, si32 command, view block = {})
+        {
+            auto local_hwnd = (ui32)master.hWnd;
+            auto state_data = COPYDATASTRUCT{ .dwData = (ui32)command, .cbData = (DWORD)block.size(), .lpData = (void*)block.data() };
+            return command == (si32)::SendMessageW((HWND)target_id, WM_COPYDATA, (WPARAM)local_hwnd, (LPARAM)&state_data);
         }
         void window_post_command(arch target, si32 command, arch lParam = {})
         {
@@ -6750,7 +6781,7 @@ namespace netxs::gui
                     case WM_ACTIVATEAPP:      if (wParam == TRUE) w->window_make_focused();      break; // Do focus explicitly: Sometimes WM_SETFOCUS follows WM_ACTIVATEAPP, sometime not. explorer.exe gives us focus (w/o WM_SETFOCUS) when other window minimizing.
                     case WM_SETFOCUS:         if (wParam != (arch)hWnd) w->focus_event(true);    break; // Don't refocus. ::SetFocus calls twice wnd_proc(WM_KILLFOCUS+WM_SETFOCUS).
                     case WM_KILLFOCUS:        if (wParam != (arch)hWnd) w->focus_event(faux);    break; // Don't refocus.
-                    case WM_COPYDATA:         stat = w->run_command(ipc::cmd_w_data, lParam);    break; // Receive command with data.
+                    case WM_COPYDATA:         stat = w->window_repost_message(lParam);           break; // Repost an asynchronously received (via ::SendMessage) message with data (make it sync).
                     case WM_USER:             stat = w->run_command(wParam, lParam);             break; // Receive command.
                     case WM_CLIPBOARDUPDATE:  w->book_clipboard();                               break; // Schedule clipboard update.
                     case WM_INPUTLANGCHANGE:  w->keybd_sync_layout();                            break;
@@ -7370,7 +7401,7 @@ namespace netxs::gui
             }
             return result;
         }
-        void _post_message(arch target_id, si32 command, view block, auto wait_proc)
+        bool _post_message(arch target_id, si32 command, view block, auto wait_proc)
         {
             if (target_id && _check_has_vtmx_property(target_id)) // Check if destination can reply (has "VTMX" atom).
             {
@@ -7410,7 +7441,9 @@ namespace netxs::gui
                 session.sync_x11connection->send(session.sync_buffer);
                 session.sync_buffer.clear();
                 wait_proc(serial);
+                return true;
             }
+            return faux;
         }
         void _keybd_request_state() // Request pressed keys and leds.
         {
@@ -8333,9 +8366,9 @@ namespace netxs::gui
             //todo multi-monitor setup
             return rect{ dot_00, session.x11_display_size };
         }
-        void window_post_message(arch target_id, si32 command, view block)
+        bool window_post_message(arch target_id, si32 command, view block)
         {
-            _post_message(target_id, command, block, noop{});
+            return _post_message(target_id, command, block, noop{});
         }
         void window_post_command(arch target_id, si32 command, arch lParam = {})
         {
@@ -9629,7 +9662,7 @@ namespace netxs::gui
         void layer_sync_bits(layer& /*s*/, rect /*area*/, bool /*zeroize*/ = faux) {}
         void window_sync_taskbar(si32 /*new_state*/) {}
         rect window_get_fs_area(rect window_area) { return window_area; }
-        void window_post_message(arch /*target*/, si32 /*command*/, view /*block*/) {}
+        bool window_post_message(arch /*target*/, si32 /*command*/, view /*block*/) {}
         void window_post_command(arch /*target*/, si32 /*command*/, arch /*lParam*/ = {}) {}
         cont window_recv_command(arch /*lParam*/) { return cont{}; }
         void window_make_foreground(ui32 /*target_id*/) {}
