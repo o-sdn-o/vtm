@@ -3029,6 +3029,11 @@ namespace netxs::x11
             auto lock = std::lock_guard{ sync_mutex };
             return _sync_get_window_property_type(window_id, property_id);
         }
+        auto sync_get_window_property(ui32 window_id, ui32 property_id, ui32 prop_type_id, bool remove, auto& dest_buffer)
+        {
+            auto lock = std::lock_guard{ sync_mutex };
+            return _sync_get_window_property(window_id, property_id, prop_type_id, remove, dest_buffer);
+        }
         auto get_clipboard()
         {
             auto lock = std::lock_guard{ sync_mutex };
