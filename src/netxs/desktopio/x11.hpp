@@ -3034,6 +3034,38 @@ namespace netxs::x11
             auto lock = std::lock_guard{ sync_mutex };
             return _sync_get_window_property(window_id, property_id, prop_type_id, remove, dest_buffer);
         }
+        auto sync_get_input_focus()
+        {
+            auto lock = std::lock_guard{ sync_mutex };
+            auto focused_window_id = 0u;
+            sync_buffer.clear();
+            auto seq_num = syncrq(sync_buffer, x11::req::get_input_focus{});
+            sync_x11connection->send(sync_buffer);
+            sync_buffer.clear();
+            auto ev = x11::event::any{};
+            while (sync_x11connection->recv_all((char*)&ev, sizeof(ev)).size() == sizeof(ev))
+            {
+                auto type = ev.type & 0x7f;
+                if (_filter_errors(ev) && (type == x11::event::Reply || type == x11::event::GenericEvent))
+                {
+                    if (ev.length)
+                    {
+                        sync_buffer.assign(ev.length * sizeof(ui32), '\0');
+                        sync_x11connection->recv_all(sync_buffer.data(), sync_buffer.size());
+                    }
+                    if (ev.sequence == seq_num)
+                    {
+                        auto r = netxs::start_lifetime_as<x11::req::get_input_focus::reply>(ev);
+                        focused_window_id = r.focused_window_id;
+                        break;
+                    }
+                }
+                if (ev.sequence == seq_num) break;
+            }
+            sync_buffer.clear();
+            if constexpr (debugmode) log(ansi::clr(yellowlt, utf::fprint("focused_window_id=%%", focused_window_id)));
+            return focused_window_id;
+        }
         auto get_clipboard()
         {
             auto lock = std::lock_guard{ sync_mutex };
