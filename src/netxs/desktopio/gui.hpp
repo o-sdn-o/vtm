@@ -6780,16 +6780,16 @@ namespace netxs::gui
             if constexpr (debug_foci) if (command == ipc::main_focus)
             {
                 auto target_list = std::span<ui32>{ (ui32*)block.data(), block.size() / sizeof(ui32) };
-                if constexpr (debug_foci)
-                {
-                    auto s = utf::fprint("sending focus_group to id=%%:\n", utf::to_hex_0x(target_id));
-                    for (auto t : target_list) s += "  " + utf::to_hex_0x(t) + (t == master.hWnd ? " <- this\n" : "\n");
-                    log<faux>(s);
-                }
+                auto s = utf::fprint("sending focus_group to id=%%:\n", utf::to_hex_0x(target_id));
+                for (auto t : target_list) s += "  " + utf::to_hex_0x(t) + (t == master.hWnd ? " <- this\n" : "\n");
+                log<faux>(s);
             }
             auto local_hwnd = (ui32)master.hWnd;
             auto state_data = COPYDATASTRUCT{ .dwData = (ui32)command, .cbData = (DWORD)block.size(), .lpData = (void*)block.data() };
-            return command == (si32)::SendMessageW((HWND)target_id, WM_COPYDATA, (WPARAM)local_hwnd, (LPARAM)&state_data);
+            auto result = DWORD_PTR{};
+            auto ok = ::SendMessageTimeoutW((HWND)target_id, WM_COPYDATA, (WPARAM)local_hwnd, (LPARAM)&state_data,
+                                                                        SMTO_ABORTIFHUNG | SMTO_NORMAL, 100, &result); // 100ms timeout to avoid any deadlocks.
+            return ok && command == (si32)result;
         }
         void window_post_command(arch target, si32 command, arch lParam = {})
         {
@@ -8490,12 +8490,9 @@ namespace netxs::gui
             if constexpr (debug_foci) if (command == ipc::main_focus)
             {
                 auto target_list = std::span<ui32>{ (ui32*)block.data(), block.size() / sizeof(ui32) };
-                if constexpr (debug_foci)
-                {
-                    auto s = utf::fprint("sending focus_group to id=%%:\n", utf::to_hex_0x(target_id));
-                    for (auto t : target_list) s += "  " + utf::to_hex_0x(t) + (t == master.hWnd ? " <- this\n" : "\n");
-                    log<faux>(s);
-                }
+                auto s = utf::fprint("sending focus_group to id=%%:\n", utf::to_hex_0x(target_id));
+                for (auto t : target_list) s += "  " + utf::to_hex_0x(t) + (t == master.hWnd ? " <- this\n" : "\n");
+                log<faux>(s);
             }
             return _post_message(target_id, command, block, noop{});
         }
