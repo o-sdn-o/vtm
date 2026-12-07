@@ -3238,7 +3238,7 @@ namespace netxs::gui
                 group_copy.clear();
                 group_copy.reserve(group.size());
                 std::for_each(group.begin(), group.end(), [&](auto t){ if (t != owner && t != wheel) group_copy.push_back(t); });
-                if (owner != wheel) group_copy.push_back(wheel);
+                if (wheel && owner != wheel) group_copy.push_back(wheel);
             }
             void reset_wheel(ui32 joining_target)
             {
@@ -6777,6 +6777,16 @@ namespace netxs::gui
         }
         bool window_post_message(arch target_id, si32 command, view block = {})
         {
+            if constexpr (debug_foci) if (command == ipc::main_focus)
+            {
+                auto target_list = std::span<ui32>{ (ui32*)block.data(), block.size() / sizeof(ui32) };
+                if constexpr (debug_foci)
+                {
+                    auto s = utf::fprint("sending focus_group to id=%%:\n", utf::to_hex_0x(target_id));
+                    for (auto t : target_list) s += "  " + utf::to_hex_0x(t) + (t == master.hWnd ? " <- this\n" : "\n");
+                    log<faux>(s);
+                }
+            }
             auto local_hwnd = (ui32)master.hWnd;
             auto state_data = COPYDATASTRUCT{ .dwData = (ui32)command, .cbData = (DWORD)block.size(), .lpData = (void*)block.data() };
             return command == (si32)::SendMessageW((HWND)target_id, WM_COPYDATA, (WPARAM)local_hwnd, (LPARAM)&state_data);
