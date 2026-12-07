@@ -2301,7 +2301,7 @@ namespace netxs::x11
                 read_buffer.resize(32 + extra_data_size);
                 x11connection->recv_all(read_buffer.data() + 32, extra_data_size); // Blocking call.
             }
-            if constexpr (debugmode) log("%%seq=%%", prompt::x11, r.sequence);
+            //if constexpr (debugmode) log("%%seq=%%", prompt::x11, r.sequence);
             if (r.callback)
             {
                 r.callback(ev, read_buffer);
@@ -3063,7 +3063,7 @@ namespace netxs::x11
                 if (ev.sequence == seq_num) break;
             }
             sync_buffer.clear();
-            if constexpr (debugmode) log(ansi::clr(yellowlt, utf::fprint("focused_window_id=%%", focused_window_id)));
+            if constexpr (debugmode) log(ansi::clr(yellowlt, utf::fprint("sync_get_input_focus: focused_window_id=%%", utf::to_hex_0x(focused_window_id))));
             return focused_window_id;
         }
         auto get_clipboard()
