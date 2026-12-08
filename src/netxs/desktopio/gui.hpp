@@ -7333,14 +7333,14 @@ namespace netxs::gui
                 }
             });
         }
-        void _set_focus(ui32 window_id) // Acquire/forward input focus.
+        void _set_focus(ui32 window_id, ui32 requestor_win_id = {}) // Acquire/forward input focus.
         {
             if constexpr (debug_foci) log("  _set_focus(): dest=%%", utf::to_hex_0x(window_id));
             // This doesn't work (focus is immediately returned back by WM).
             //session.sendrq(x11::req::set_input_focus{ .window_id = window_id,
             //                                          //.time      = 0 });
             //                                          .time      = last_x11_timestamp });
-            //
+            if (!requestor_win_id) requestor_win_id = (ui32)master.hWnd;
             session.sendrq(x11::req::send_event{ .destination_id = session.root_window_id,
                                                  .event_mask     = 0x00180000, // SubstructureNotifyMask | SubstructureRedirectMask
                                                  .event_type     = x11::event::ClientMessage,
@@ -7348,8 +7348,7 @@ namespace netxs::gui
                                                  .message_type   = session.atom_net_active_window,
                                                  .serial         = 1u,                 // source: 1 - app, 2 - pager/taskbar
                                                  .command        = last_x11_timestamp, // timestamp
-                                                 .lParam         = (ui32)master.hWnd   // requestor_win
-                                                });
+                                                 .lParam         = requestor_win_id });// requestor_win
         }
         auto _is_foreground_window()
         {
@@ -9624,8 +9623,7 @@ namespace netxs::gui
                         else if (ontop_state && !is_focused_window && is_pressed && (button_id <= 3 || button_id >= 8/*exclude mouse wheel*/)) // Forward the input focus to our main window.
                         {
                             if constexpr (debugmode) log(ansi::clr(tint::greenlt, utf::fprint("  Try to set focus by mouse click")));
-                            session.sendrq(x11::req::set_input_focus{ .window_id = (ui32)master.fg_hWnd, // master.wm_hWnd drops focus for unknown reason.
-                                                                      .time = last_x11_timestamp });
+                            _set_focus((ui32)master.wm_hWnd, m.event); // m.event == master.fg_hWnd
                         }
                         if (is_pressed && !moved) // Sync mouse position before any click (click on unfocused window).
                         {
